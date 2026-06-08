@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SAR Ocean Wind Field</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css" />
+<style>
+  :root{ --bg:#0f1626; --panel:#18223a; --line:#2a3a5e; --accent:#3aa0ff; --text:#e8eefc; --muted:#9fb0d0; }
+  *{ box-sizing:border-box; }
+  body{ margin:0; font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; background:var(--bg); color:var(--text); }
+  header{ padding:14px 22px; background:linear-gradient(90deg,#142a4f 0%,#16223f 100%); border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:14px; }
+  header h1{ font-size:18px; margin:0; font-weight:650; letter-spacing:.2px; }
+  header span{ color:var(--muted); font-size:13px; }
+  .wrap{ display:grid; grid-template-columns:380px 1fr; gap:0; height:calc(100vh - 51px); }
+  .panel{ background:var(--panel); border-right:1px solid var(--line); padding:18px; overflow-y:auto; }
+  .map-col{ position:relative; display:flex; flex-direction:column; }
+  #map{ flex:1 1 auto; min-height:240px; }
+  .field{ margin-bottom:14px; }
+  label{ display:block; font-size:12px; color:var(--muted); margin-bottom:5px; text-transform:uppercase; letter-spacing:.4px; }
+  input,select,button{ font-size:14px; }
+  input,select{ width:100%; padding:9px 10px; background:#0d1424; border:1px solid var(--line); color:var(--text); border-radius:7px; }
+  .grid2{ display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .presets{ display:flex; gap:8px; margin-bottom:14px; }
+  .presets button{ flex:1; padding:8px; background:#1d2c4d; border:1px solid var(--line); color:var(--text); border-radius:7px; cursor:pointer; }
+  .presets button:hover{ border-color:var(--accent); }
+  .go{ width:100%; padding:12px; margin-top:6px; background:var(--accent); border:none; color:#04121f; font-weight:700; border-radius:8px; cursor:pointer; font-size:15px; }
+  .go:disabled{ opacity:.5; cursor:not-allowed; }
+  .hint{ font-size:11.5px; color:var(--muted); margin-top:7px; line-height:1.5; }
+  .result{ flex:0 0 auto; max-height:48%; overflow:auto; border-top:1px solid var(--line); background:#0d1424; padding:14px; display:none; }
+  .result img{ max-width:100%; border:1px solid var(--line); border-radius:6px; }
+  .stats{ display:flex; flex-wrap:wrap; gap:10px 22px; margin:6px 0 12px; }
+  .stat b{ display:block; font-size:20px; color:var(--accent); }
+  .stat span{ font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.4px; }
+  .row{ display:flex; gap:10px; align-items:center; }
+  .dl{ display:inline-block; margin-top:6px; padding:7px 12px; background:#1d2c4d; border:1px solid var(--line); color:var(--text); border-radius:7px; text-decoration:none; font-size:13px; }
+  .spinner{ display:none; align-items:center; gap:10px; color:var(--muted); font-size:13px; padding:8px 0; }
+  .spinner.on{ display:flex; }
+  .dot{ width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  .err{ color:#ff7a7a; font-size:13px; margin-top:8px; display:none; }
+  .dlrow{ margin-bottom:6px; }
+  .switch{ display:flex; align-items:center; gap:9px; cursor:pointer; font-size:13px; color:var(--text); text-transform:none; letter-spacing:0; }
+  .switch input{ width:auto; accent-color:var(--accent); width:16px; height:16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SAR Ocean Wind Field</h1>
+  <span>Sentinel-1 · CMOD5.N · ERA5 — pick a date &amp; area, get wind vectors</span>
+</header>
+
+<div class="wrap">
+  <!-- Controls -->
+  <div class="panel">
+    <div class="field">
+      <label>Acquisition date</label>
+      <input type="date" id="date" value="2023-11-15" />
+    </div>
+
+    <label>Quick study areas</label>
+    <div class="presets">
+      <button type="button" onclick="preset('gujarat')">Gujarat</button>
+      <button type="button" onclick="preset('tamilnadu')">Tamil Nadu</button>
+    </div>
+
+    <label>Area of interest (draw a box on the map, or type bounds)</label>
+    <div class="grid2" style="margin-bottom:10px">
+      <div><label>Min lat °N</label><input id="min_lat" type="number" step="0.01" value="19.0"/></div>
+      <div><label>Max lat °N</label><input id="max_lat" type="number" step="0.01" value="21.0"/></div>
+      <div><label>Min lon °E</label><input id="min_lon" type="number" step="0.01" value="67.0"/></div>
+      <div><label>Max lon °E</label><input id="max_lon" type="number" step="0.01" value="69.0"/></div>
+    </div>
+
+    <div class="grid2">
+      <div class="field"><label>Grid res (°)</label>
+        <select id="grid_resolution"><option>0.1</option><option selected>0.05</option><option>0.02</option></select></div>
+      <div class="field"><label>Search ± days</label>
+        <input id="days_window" type="number" min="1" max="14" value="10"/></div>
+    </div>
+    <div class="grid2">
+      <div class="field"><label>Colour min (m/s)</label><input id="vmin" type="number" value="2"/></div>
+      <div class="field"><label>Colour max (m/s)</label><input id="vmax" type="number" value="14"/></div>
+    </div>
+
+    <label>Wind direction source</label>
+    <div class="dlrow">
+      <label class="switch"><input type="checkbox" id="use_dl"/><span>SAR-derived direction (ResNet)</span></label>
+    </div>
+    <p class="hint" id="dlhint">Off → direction from the ERA5 prior (fast, default). On → estimated from the SAR backscatter via the trained ResNet, using ERA5 only to resolve the 180° flip. <b>Slower</b> (fetches 100 m SAR in tiles) and only effective in live mode with a trained model present.</p>
+
+    <button class="go" id="go" onclick="retrieve()">Retrieve wind field</button>
+    <div class="spinner" id="spin"><div class="dot"></div><span id="spinmsg">Contacting Sentinel-1 via Earth Engine… (can take 30–60 s live)</span></div>
+    <div class="err" id="err"></div>
+    <p class="hint" id="modehint">Mode: checking…</p>
+    <p class="hint">Tip: draw a rectangle with the square tool (top-left of map) to set the area. Live mode needs a Sentinel-1 scene near your date — widen “± days” if none is found. Open <a href="/docs" style="color:var(--accent)">/docs</a> for the raw API.</p>
+  </div>
+
+  <!-- Map + result -->
+  <div class="map-col">
+    <div id="map"></div>
+    <div class="result" id="result">
+      <div class="stats" id="stats"></div>
+      <div class="row">
+        <a class="dl" id="dljson" download="wind_field.json">⬇ Download JSON vectors</a>
+        <a class="dl" id="dlpng" download="wind_field.png">⬇ Download PNG</a>
+      </div>
+      <p style="font-size:12px;color:var(--muted);margin:12px 0 6px">Wind field (colour = speed, arrows = direction):</p>
+      <img id="png" alt="wind field" />
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+<script>
+const PRESETS = {
+  gujarat:   { min_lat:19.0, max_lat:21.0, min_lon:67.0, max_lon:69.0 },
+  tamilnadu: { min_lat:9.5,  max_lat:11.0, min_lon:79.9, max_lon:81.0 },
+};
+const $ = (id) => document.getElementById(id);
+
+// ---- map ----
+const map = L.map('map').setView([20, 73], 5);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  { attribution:'© OpenStreetMap © CARTO', subdomains:'abcd', maxZoom:18 }).addTo(map);
+const drawn = new L.FeatureGroup().addTo(map);
+let aoiRect = null;
+map.addControl(new L.Control.Draw({
+  draw:{ polygon:false, polyline:false, circle:false, marker:false, circlemarker:false,
+         rectangle:{ shapeOptions:{ color:'#3aa0ff', weight:2, fillOpacity:.08 } } },
+  edit:{ featureGroup:drawn, edit:false, remove:true }
+}));
+function setRectFromBounds(){
+  const b=[[+$('min_lat').value,+$('min_lon').value],[+$('max_lat').value,+$('max_lon').value]];
+  drawn.clearLayers();
+  aoiRect=L.rectangle(b,{ color:'#3aa0ff', weight:2, fillOpacity:.08 }).addTo(drawn);
+  map.fitBounds(b, { padding:[40,40] });
+}
+map.on(L.Draw.Event.CREATED, (e)=>{
+  drawn.clearLayers(); aoiRect=e.layer; drawn.addLayer(aoiRect);
+  const b=aoiRect.getBounds();
+  $('min_lat').value=b.getSouth().toFixed(3); $('max_lat').value=b.getNorth().toFixed(3);
+  $('min_lon').value=b.getWest().toFixed(3);  $('max_lon').value=b.getEast().toFixed(3);
+});
+function preset(name){ Object.assign({}, PRESETS[name]);
+  for(const k in PRESETS[name]) $(k).value=PRESETS[name][k]; setRectFromBounds(); }
+
+// ---- API mode banner ----
+fetch('/health').then(r=>r.json()).then(d=>{
+  $('modehint').textContent='Mode: '+d.mode;
+}).catch(()=>{ $('modehint').textContent='Mode: API offline'; });
+
+// ---- retrieve ----
+async function retrieve(){
+  $('err').style.display='none';
+  const useDl=$('use_dl').checked;
+  const body={ date:$('date').value,
+    min_lat:+$('min_lat').value, max_lat:+$('max_lat').value,
+    min_lon:+$('min_lon').value, max_lon:+$('max_lon').value,
+    grid_resolution:+$('grid_resolution').value, days_window:+$('days_window').value,
+    use_dl_direction:useDl };
+  if(!(body.max_lat>body.min_lat && body.max_lon>body.min_lon)){
+    return showErr('Max lat/lon must be greater than min lat/lon.');
+  }
+  const vmin=+$('vmin').value, vmax=+$('vmax').value;
+  $('spinmsg').textContent = useDl
+    ? 'Running ResNet on 100 m SAR tiles… (DL direction is slower, 1–3 min live)'
+    : 'Contacting Sentinel-1 via Earth Engine… (can take 30–60 s live)';
+  $('go').disabled=true; $('spin').classList.add('on');
+  try{
+    // JSON vectors + statistics
+    const jr=await fetch('/wind-field',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!jr.ok) throw new Error((await jr.json()).detail||('HTTP '+jr.status));
+    const data=await jr.json();
+    // PNG quiver
+    const pr=await fetch(`/wind-field/visualize?vmin=${vmin}&vmax=${vmax}&skip=2`,
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!pr.ok) throw new Error((await pr.json()).detail||('HTTP '+pr.status));
+    const blob=await pr.blob();
+    showResult(data, blob);
+  }catch(e){ showErr(e.message); }
+  finally{ $('go').disabled=false; $('spin').classList.remove('on'); }
+}
+
+function showResult(data, pngBlob){
+  const s=data.metadata.statistics||{};
+  $('stats').innerHTML=[
+    ['Mean speed', (s.mean_wind_speed_ms??0).toFixed(2)+' m/s'],
+    ['Max speed',  (s.max_wind_speed_ms??0).toFixed(2)+' m/s'],
+    ['Valid cells', (s.valid_pixels??0)+' / '+(s.total_pixels??0)],
+    ['Scene', data.metadata.sentinel1_scene||'—'],
+    ['Acq. date', data.metadata.acquisition_date||'—'],
+  ].map(([k,v])=>`<div class="stat"><b>${v}</b><span>${k}</span></div>`).join('');
+  $('png').src=URL.createObjectURL(pngBlob);
+  $('dlpng').href=$('png').src;
+  $('dljson').href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));
+  $('result').style.display='block';
+}
+function showErr(m){ const e=$('err'); e.textContent='⚠ '+m; e.style.display='block'; }
+
+// init
+setRectFromBounds();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# DL model artifacts & datasets (large; regenerate via build_dl_dataset.py / train_wind_direction.py)
+models/
+*.keras
+*.h5
+dl_dataset.npz
+
+# Earth Engine credentials (never commit)
+.config/earthengine/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Scratch outputs
+_*.png
+_*.txt
+*.pdf.tmp

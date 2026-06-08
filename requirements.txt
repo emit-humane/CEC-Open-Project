@@ -1,0 +1,25 @@
+# SAR Wind Field Estimation API – Python dependencies
+# Install with:  pip install -r requirements.txt
+
+# ── Web framework ──────────────────────────────────────────────────────────────
+fastapi==0.111.0
+uvicorn[standard]==0.29.0
+pydantic==2.7.1
+
+# ── Numerical / scientific ─────────────────────────────────────────────────────
+numpy==1.26.4
+scipy==1.13.0
+
+# ── Remote-sensing / GEE ──────────────────────────────────────────────────────
+earthengine-api==0.1.404          # pip install earthengine-api; then `earthengine authenticate`
+
+# ── Visualisation ─────────────────────────────────────────────────────────────
+matplotlib==3.8.4
+
+# ── Deep-learning wind-direction (ResNet, Zanchetta & Zecchetto 2020) ──────────
+# Optional: only needed for the SAR-derived direction model (USE_DL_DIRECTION=1).
+tensorflow>=2.16          # M64RN4 ResNet: build/train/inference
+
+# ── Development / testing ─────────────────────────────────────────────────────
+pytest==8.2.0
+httpx==0.27.0          # async test client for FastAPI
